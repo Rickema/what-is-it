@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>What is it?</title>
+<meta name="description" content="Inquadra un oggetto e scopri come si dice in inglese.">
+<meta name="theme-color" content="#ffe14d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="What is it?">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe14d,#17173a);--ink:light-dark(#17173a,#fff3c4);--card:light-dark(#ffffff,#24245a);--acc:light-dark(#e8364f,#ff6b81);--soft:light-dark(#5a5a7a,#c9c6e8)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;min-height:100svh}
+h1,.word,.btn{font-family:Fredoka,Nunito,system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:grid;gap:14px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:32px;line-height:1.05;font-weight:600}
+header span{color:var(--soft);font-size:15px}
+.view{position:relative;aspect-ratio:3/4;max-height:58svh;width:100%;border-radius:22px;background:#000;overflow:hidden;box-shadow:0 6px 0 rgba(0,0,0,.15)}
+.view video,.view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.view canvas{display:none}.view.frozen canvas{display:block}
+.aim{position:absolute;inset:18%;border:3px dashed rgba(255,255,255,.7);border-radius:18px;pointer-events:none}
+.view.frozen .aim{display:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#fff;padding:24px;font-size:18px}
+.msg[hidden]{display:none}
+.result{background:var(--card);border-radius:22px;padding:14px 18px;text-align:center;min-height:112px;display:grid;align-content:center;gap:2px}
+.word{font-size:clamp(38px,12vw,60px);line-height:1.05;font-weight:600;color:var(--acc);overflow-wrap:anywhere}
+.it{font-size:19px;color:var(--soft)}
+.status{font-size:18px;color:var(--soft)}
+.dots::after{content:"";animation:d 1.2s steps(4) infinite}
+@keyframes d{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;border:0;border-radius:18px;font-size:21px;font-weight:600;cursor:pointer;background:var(--ink);color:var(--bg);box-shadow:0 5px 0 rgba(0,0,0,.25);text-align:center;padding:10px 14px;width:100%}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
+.btn.big{min-height:84px;font-size:27px;background:var(--acc);color:#fff}
+.btn.alt{background:var(--card);color:var(--ink)}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.btn svg{width:28px;height:28px;flex:none}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+label.btn[hidden]{display:none}
+details{background:var(--card);border-radius:18px;padding:14px 18px}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+.words{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.words button{font:inherit;font-size:15px;border:0;border-radius:99px;padding:6px 12px;background:var(--bg);color:var(--ink);cursor:pointer;min-height:36px}
+.note{font-size:14px;color:var(--soft);text-align:center;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>What is it?</h1><span>Impara l'inglese</span></header>
+
+<div class="view" id="view">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="cv" aria-label="L'oggetto riconosciuto"></canvas>
+  <div class="aim"></div>
+  <div class="msg" id="msg">Accendo la fotocamera…</div>
+</div>
+
+<button class="btn big" id="go" disabled>Cos'è?</button>
+<label class="btn big" for="file" id="shoot" hidden>Scatta una foto</label>
+<input type="file" id="file" accept="image/*" capture="environment">
+
+<section class="result" aria-live="polite">
+  <div class="status dots" id="status">Preparo l'app</div>
+  <div class="word" id="word" hidden></div>
+  <div class="it" id="it" hidden></div>
+</section>
+
+<div class="row">
+  <button class="btn" id="say" disabled>
+    <svg viewBox="0 0 32 32" fill="currentColor"><path d="M4 12h6l8-7v22l-8-7H4z"/><path d="M22 10a8 8 0 010 12M25 6a13 13 0 010 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    Ascolta
+  </button>
+  <button class="btn alt" id="slow" disabled>Lento</button>
+</div>
+
+<details>
+  <summary>Gli oggetti che conosco</summary>
+  <div class="words" id="words"></div>
+</details>
+<p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Tutto avviene sul telefono: le immagini non vengono inviate a nessuno.</p>
+</main>
+
+<script>
+{
+const W = `person|a person|una persona
+bicycle|a bicycle|una bicicletta
+car|a car|una macchina
+motorcycle|a motorbike|una moto
+airplane|an airplane|un aereo
+bus|a bus|un autobus
+train|a train|un treno
+truck|a truck|un camion
+boat|a boat|una barca
+traffic light|a traffic light|un semaforo
+fire hydrant|a fire hydrant|un idrante
+stop sign|a stop sign|un segnale di stop
+parking meter|a parking meter|un parchimetro
+bench|a bench|una panchina
+bird|a bird|un uccello
+cat|a cat|un gatto
+dog|a dog|un cane
+horse|a horse|un cavallo
+sheep|a sheep|una pecora
+cow|a cow|una mucca
+elephant|an elephant|un elefante
+bear|a bear|un orso
+zebra|a zebra|una zebra
+giraffe|a giraffe|una giraffa
+backpack|a backpack|uno zaino
+umbrella|an umbrella|un ombrello
+handbag|a handbag|una borsa
+tie|a tie|una cravatta
+suitcase|a suitcase|una valigia
+frisbee|a frisbee|un frisbee
+skis|skis|gli sci
+snowboard|a snowboard|uno snowboard
+sports ball|a ball|una palla
+kite|a kite|un aquilone
+baseball bat|a baseball bat|una mazza da baseball
+baseball glove|a baseball glove|un guantone da baseball
+skateboard|a skateboard|uno skateboard
+surfboard|a surfboard|una tavola da surf
+tennis racket|a tennis racket|una racchetta da tennis
+bottle|a bottle|una bottiglia
+wine glass|a wine glass|un calice
+cup|a cup|una tazza
+fork|a fork|una forchetta
+knife|a knife|un coltello
+spoon|a spoon|un cucchiaio
+bowl|a bowl|una ciotola
+banana|a banana|una banana
+apple|an apple|una mela
+sandwich|a sandwich|un panino
+orange|an orange|un'arancia
+broccoli|broccoli|i broccoli
+carrot|a carrot|una carota
+hot dog|a hot dog|un hot dog
+pizza|a pizza|una pizza
+donut|a donut|una ciambella
+cake|a cake|una torta
+chair|a chair|una sedia
+couch|a sofa|un divano
+potted plant|a plant|una pianta
+bed|a bed|un letto
+dining table|a table|un tavolo
+toilet|a toilet|un water
+tv|a TV|una TV
+laptop|a laptop|un portatile
+mouse|a mouse|un mouse
+remote|a remote control|un telecomando
+keyboard|a keyboard|una tastiera
+cell phone|a phone|un telefono
+microwave|a microwave|un microonde
+oven|an oven|un forno
+toaster|a toaster|un tostapane
+sink|a sink|un lavandino
+refrigerator|a fridge|un frigorifero
+book|a book|un libro
+clock|a clock|un orologio
+vase|a vase|un vaso
+scissors|scissors|le forbici
+teddy bear|a teddy bear|un orsacchiotto
+hair drier|a hair dryer|un asciugacapelli
+toothbrush|a toothbrush|uno spazzolino`.split("\n").map(l => l.split("|"));
+const DICT = Object.fromEntries(W.map(([k, en, it]) => [k, { en, it }]));
+const $ = id => document.getElementById(id);
+let human = null, current = null, busy = false, voice = null, camOk = false, unfreezeT = 0;
+
+function show(state, text) {
+  const st = $("status");
+  st.hidden = state === "word";
+  st.textContent = text || "";
+  st.classList.toggle("dots", state === "wait");
+  $("word").hidden = $("it").hidden = state !== "word";
+  $("say").disabled = $("slow").disabled = !current || state !== "word";
+}
+
+/* voice */
+function pickVoice() {
+  try {
+    const vs = speechSynthesis.getVoices();
+    voice = vs.find(v => v.lang === "en-US" && /Samantha|Google|Natural/i.test(v.name)) ||
+            vs.find(v => v.lang === "en-US") || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch (e) {}
+}
+try { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
+function speak(text, rate) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US"; u.rate = rate;
+    if (voice) u.voice = voice;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function unlockVoice() {
+  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+}
+
+/* model */
+const ready = (async () => {
+  try {
+    const mod = await import("./human.esm.js");
+    const H = mod.Human || mod.default;
+    human = new H({
+      backend: "webgl", modelBasePath: new URL("./models/", location.href).href,
+      cacheModels: true, cacheSensitivity: 0, warmup: "none", debug: false,
+      face: { enabled: false }, body: { enabled: false }, hand: { enabled: false },
+      gesture: { enabled: false }, segmentation: { enabled: false }, filter: { enabled: false },
+      object: { enabled: true, minConfidence: 0.2, maxDetected: 10, skipFrames: 0, skipTime: 0 }
+    });
+    await human.load();
+    return true;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+})();
+
+/* camera */
+async function startCamera() {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+    const v = $("video");
+    v.srcObject = s;
+    await v.play().catch(() => {});
+    camOk = true;
+    $("msg").hidden = true;
+  } catch (e) {
+    console.error(e);
+    $("msg").textContent = "Non riesco ad accendere la fotocamera. Puoi comunque scattare una foto col pulsante qui sotto.";
+    $("go").hidden = true;
+    $("shoot").hidden = false;
+  }
+}
+
+Promise.all([startCamera(), ready]).then(([, ok]) => {
+  if (!ok) { show("status", "Non riesco a preparare il riconoscimento. Controlla la connessione e ricarica la pagina."); return; }
+  $("go").disabled = false;
+  show("status", camOk ? "Inquadra un oggetto e tocca «Cos'è?»" : "Pronto! Scatta una foto");
+});
+
+function frameFromVideo() {
+  const v = $("video"), cv = $("cv");
+  const k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+  cv.width = Math.round(v.videoWidth * k);
+  cv.height = Math.round(v.videoHeight * k);
+  cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+  return cv;
+}
+async function frameFromFile(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = $("cv");
+    cv.width = Math.round(img.naturalWidth * k);
+    cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    return cv;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function choose(list) {
+  const good = list.filter(o => o.score >= 0.3 && DICT[o.label]);
+  const things = good.filter(o => o.label !== "person");
+  const pool = things.length ? things : good;
+  if (!pool.length) return null;
+  return pool.sort((a, b) => b.score - a.score)[0];
+}
+function mark(cv, o) {
+  const g = cv.getContext("2d");
+  const [x, y, w, h] = o.box;
+  const lw = Math.max(4, cv.width / 120);
+  g.lineWidth = lw; g.strokeStyle = "#e8364f";
+  g.beginPath();
+  g.roundRect ? g.roundRect(x, y, w, h, lw * 3) : g.rect(x, y, w, h);
+  g.stroke();
+}
+function freeze(on) {
+  clearTimeout(unfreezeT);
+  $("view").classList.toggle("frozen", on);
+  if (on && camOk) unfreezeT = setTimeout(() => freeze(false), 5000);
+}
+
+async function identify(getFrame) {
+  if (busy) return;
+  busy = true;
+  current = null;
+  try {
+    const cv = await getFrame();
+    freeze(true);
+    show("wait", "Sto guardando");
+    if (!(await ready)) return;
+    const res = await human.detect(cv);
+    const o = choose(res.object || []);
+    if (!o) { show("status", "Non lo conosco. Prova più da vicino, oppure guarda la lista qui sotto."); return; }
+    mark(cv, o);
+    current = DICT[o.label];
+    $("word").textContent = current.en;
+    $("it").textContent = "in italiano: " + current.it;
+    show("word");
+    speak(current.en, 0.9);
+  } catch (e) {
+    console.error(e);
+    show("status", "Qualcosa non ha funzionato. Riprova.");
+  } finally {
+    busy = false;
+    $("file").value = "";
+  }
+}
+
+$("words").innerHTML = W.filter(w => w[0] !== "person").map(([k, en, it], i) =>
+  `<button data-i="${i + 1}">${en.replace(/^(a|an) /, "")} · ${it.replace(/^(un|uno|una|un'|il|lo|la|i|gli|le) ?/, "")}</button>`).join("");
+$("words").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  speak(W[+b.dataset.i][1], 0.9);
+});
+$("go").addEventListener("click", () => { unlockVoice(); if (camOk) identify(async () => frameFromVideo()); });
+$("view").addEventListener("click", () => freeze(false));
+$("shoot").addEventListener("click", unlockVoice);
+$("file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) identify(() => frameFromFile(f)); });
+$("say").addEventListener("click", () => current && speak(current.en, 0.9));
+$("slow").addEventListener("click", () => current && speak(current.en, 0.7));
+}
+</script>
+</body>
+</html>
