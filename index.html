@@ -46,6 +46,16 @@ header span{color:var(--soft);font-size:15px}
 .btn svg{width:28px;height:28px;flex:none}
 #file{position:absolute;width:1px;height:1px;opacity:0}
 label.btn[hidden]{display:none}
+.btn.mic{background:var(--card);color:var(--ink);border:3px solid var(--ink)}
+.btn.mic.on{background:var(--acc);color:#fff;border-color:var(--acc);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.03)}}
+.heard{text-align:center;font-size:17px;min-height:1.5em;margin:-4px 0 0}
+.heard b{color:var(--acc)}
+#party{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:10}
+.cheer{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:11;pointer-events:none;text-align:center;background:var(--acc);color:#fff;font-family:Fredoka,system-ui,sans-serif;font-weight:600;font-size:clamp(40px,12vw,64px);line-height:1.05;white-space:nowrap;padding:22px 30px;border-radius:28px;box-shadow:0 8px 0 rgba(0,0,0,.25);animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.cheer small{display:block;font-size:22px;font-weight:500;margin-top:6px}
+.cheer[hidden]{display:none}
+@keyframes pop{from{transform:translate(-50%,-50%) scale(.3);opacity:0}}
 details{background:var(--card);border-radius:18px;padding:14px 18px}
 summary{cursor:pointer;font-weight:700;min-height:28px}
 .words{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -83,11 +93,19 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
   <button class="btn alt" id="slow" disabled>Lento</button>
 </div>
 
+<button class="btn mic" id="mic" disabled>
+  <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect x="11" y="3" width="10" height="17" rx="5" fill="currentColor"/><path d="M6 15a10 10 0 0020 0M16 25v4M11 29h10"/></svg>
+  <span id="micLabel">Prova a dirlo</span>
+</button>
+<p class="heard" id="heard" aria-live="polite"></p>
+<canvas id="party" aria-hidden="true"></canvas>
+<div class="cheer" id="cheer" hidden>Great job!<small>Bravissimo!</small></div>
+
 <details>
   <summary>Gli oggetti che conosco</summary>
   <div class="words" id="words"></div>
 </details>
-<p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Tutto avviene sul telefono: le immagini non vengono inviate a nessuno.</p>
+<p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Poi tocca «Prova a dirlo» e ripeti la parola in inglese. Le immagini restano sul telefono.</p>
 </main>
 
 <script>
@@ -182,7 +200,14 @@ function show(state, text) {
   st.textContent = text || "";
   st.classList.toggle("dots", state === "wait");
   $("word").hidden = $("it").hidden = state !== "word";
-  $("say").disabled = $("slow").disabled = !current || state !== "word";
+  $("say").disabled = $("slow").disabled = $("mic").disabled = !current || state !== "word";
+  $("heard").textContent = "";
+}
+function setWord(w) {
+  current = w;
+  $("word").textContent = w.en;
+  $("it").textContent = "in italiano: " + w.it;
+  show("word");
 }
 
 /* voice */
@@ -309,10 +334,7 @@ async function identify(getFrame) {
     const o = choose(res.object || []);
     if (!o) { show("status", "Non lo conosco. Prova più da vicino, oppure guarda la lista qui sotto."); return; }
     mark(cv, o);
-    current = DICT[o.label];
-    $("word").textContent = current.en;
-    $("it").textContent = "in italiano: " + current.it;
-    show("word");
+    setWord(DICT[o.label]);
     speak(current.en, 0.9);
   } catch (e) {
     console.error(e);
@@ -327,12 +349,126 @@ $("words").innerHTML = W.filter(w => w[0] !== "person").map(([k, en, it], i) =>
   `<button data-i="${i + 1}">${en.replace(/^(a|an) /, "")} · ${it.replace(/^(un|uno|una|un'|il|lo|la|i|gli|le) ?/, "")}</button>`).join("");
 $("words").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  speak(W[+b.dataset.i][1], 0.9);
+  const w = W[+b.dataset.i];
+  setWord({ en: w[1], it: w[2] });
+  speak(w[1], 0.9);
+  $("word").scrollIntoView({ behavior: "smooth", block: "center" });
 });
 $("go").addEventListener("click", () => { unlockVoice(); if (camOk) identify(async () => frameFromVideo()); });
 $("view").addEventListener("click", () => freeze(false));
 $("shoot").addEventListener("click", unlockVoice);
 $("file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) identify(() => frameFromFile(f)); });
+/* pronunciation test */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+const norm = t => (t || "").toLowerCase().replace(/[^a-z ]+/g, "").replace(/\b(a|an|the|some|its|it is|this is)\b/g, " ").replace(/\s+/g, " ").trim();
+function lev(a, b) {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+function score(target, heard) {
+  const t = norm(target), h = norm(heard);
+  if (!t || !h) return 0;
+  if ((" " + h + " ").includes(" " + t + " ")) return 1;
+  const tw = t.split(" ").length, hw = h.split(" ");
+  let best = 0;
+  for (let n = Math.max(1, tw - 1); n <= tw + 1; n++)
+    for (let i = 0; i + n <= hw.length; i++) {
+      const c = hw.slice(i, i + n).join(" ");
+      best = Math.max(best, 1 - lev(t, c) / Math.max(t.length, c.length));
+    }
+  return best;
+}
+function micState(on) {
+  $("mic").classList.toggle("on", on);
+  $("micLabel").textContent = on ? "Ti ascolto…" : "Prova a dirlo";
+}
+function heard(html) { $("heard").innerHTML = html; }
+const esc = t => t.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function listen() {
+  if (!current) return;
+  if (rec) { try { rec.stop(); } catch (e) {} return; }
+  if (!SR) { heard("Questo telefono non permette di ascoltarti qui. Su iPhone usa Safari e attiva Dettatura (Impostazioni → Generali → Tastiera)."); return; }
+  try { speechSynthesis.cancel(); } catch (e) {}
+  const target = current.en;
+  let got = false;
+  rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+  rec.maxAlternatives = 5;
+  rec.continuous = false;
+  const stopT = setTimeout(() => { try { rec && rec.stop(); } catch (e) {} }, 6000);
+  rec.onresult = e => {
+    got = true;
+    const alts = [];
+    for (const r of e.results) for (let i = 0; i < r.length; i++) alts.push(r[i].transcript);
+    let best = 0, said = alts[0] || "";
+    for (const a of alts) { const sc = score(target, a); if (sc > best) { best = sc; said = a; } }
+    if (best >= 0.7) {
+      heard(`Ho sentito: <b>${esc(said)}</b>. Perfetto!`);
+      party();
+    } else {
+      heard(`Ho sentito: <b>${esc(said || "…")}</b>. Quasi! Ascolta e riprova.`);
+      setTimeout(() => speak(target, 0.8), 400);
+    }
+  };
+  rec.onerror = e => {
+    got = true;
+    heard(e.error === "not-allowed" || e.error === "service-not-allowed"
+      ? "Devi consentire l'uso del microfono (e del riconoscimento vocale) per questa pagina."
+      : e.error === "no-speech" ? "Non ho sentito niente. Tocca e parla forte e chiaro." : "Non ho capito bene. Riprova.");
+  };
+  rec.onend = () => {
+    clearTimeout(stopT);
+    if (!got) heard("Non ho sentito niente. Tocca e parla forte e chiaro.");
+    rec = null; micState(false);
+  };
+  try { rec.start(); micState(true); heard(""); }
+  catch (e) { rec = null; micState(false); heard("Non riesco ad ascoltarti. Riprova."); }
+}
+
+/* party */
+let partyT = 0;
+function party() {
+  speak("Great job!", 1);
+  clearTimeout(partyT);
+  $("cheer").hidden = false;
+  partyT = setTimeout(() => { $("cheer").hidden = true; }, 2600);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = $("party"), g = cv.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  const cols = ["#e8364f", "#ffe14d", "#17173a", "#3b82f6", "#22c55e", "#ff8a00", "#ffffff"];
+  const ps = Array.from({ length: 160 }, () => ({
+    x: cv.width / 2, y: cv.height * 0.4,
+    vx: (Math.random() - 0.5) * 22 * dpr, vy: (-Math.random() * 18 - 6) * dpr,
+    w: (6 + Math.random() * 8) * dpr, h: (8 + Math.random() * 10) * dpr,
+    r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, c: cols[(Math.random() * cols.length) | 0]
+  }));
+  const t0 = performance.now();
+  (function frame(now) {
+    const k = (now - t0) / 2800;
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (k >= 1) return;
+    g.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
+    for (const p of ps) {
+      p.vy += 0.5 * dpr; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.fillStyle = p.c;
+      g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)) + 1); g.restore();
+    }
+    requestAnimationFrame(frame);
+  })(t0);
+}
+
+$("mic").addEventListener("click", listen);
 $("say").addEventListener("click", () => current && speak(current.en, 0.9));
 $("slow").addEventListener("click", () => current && speak(current.en, 0.7));
 }
