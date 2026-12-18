@@ -353,20 +353,39 @@ const ready = (async () => {
 })();
 
 /* camera */
+const within = (p, ms) => Promise.race([p, new Promise((_, ko) => setTimeout(() => ko(new Error("timeout")), ms))]);
+function useShoot(text) {
+  $("msg").hidden = false;
+  $("msg").textContent = text;
+  $("go").hidden = true;
+  $("shoot").hidden = false;
+}
 async function startCamera() {
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+  let late = false;
+  const ask = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+    ? navigator.mediaDevices.getUserMedia({ audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } } })
+    : Promise.reject(new Error("no camera api"));
+  const attach = s => {
     const v = $("video");
     v.srcObject = s;
-    await v.play().catch(() => {});
+    within(v.play(), 3000).catch(() => {});
     camOk = true;
     $("msg").hidden = true;
+    $("go").hidden = false;
+    $("shoot").hidden = true;
+  };
+  try {
+    attach(await within(ask, 10000));
   } catch (e) {
     console.error(e);
-    $("msg").textContent = "Non riesco ad accendere la fotocamera. Puoi comunque scattare una foto col pulsante qui sotto.";
-    $("go").hidden = true;
-    $("shoot").hidden = false;
+    if (e.message === "timeout") {
+      late = true;
+      useShoot("La fotocamera non si accende. Se hai aperto il link dentro un'altra app, aprilo in Safari o Chrome. Intanto puoi scattare una foto col pulsante qui sotto.");
+      ask.then(s => { attach(s); $("go").disabled = false; show("status", "Inquadra un oggetto e tocca «Cos'è?»"); }).catch(() => {});
+    } else {
+      useShoot("Non riesco ad accendere la fotocamera. Puoi comunque scattare una foto col pulsante qui sotto.");
+    }
   }
 }
 
