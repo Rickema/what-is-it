@@ -263,9 +263,9 @@ function unlockVoice() {
 /* Gemini (Google) */
 const KEY_LS = "wii-gemini-key";
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
-(() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { localStorage.setItem(KEY_LS, m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
-const EMBED = "";
-const gemKey = () => localStorage.getItem(KEY_LS) || (EMBED ? atob(EMBED).split("").reverse().join("") : "");
+// The key arrives only through the QR link (#key=...), never in this public code. The hash stays in the address so a Home Screen icon keeps it too.
+(() => { const m = location.hash.match(/key=([\w.-]+)/); if (m) localStorage.setItem(KEY_LS, m[1]); })();
+const gemKey = () => localStorage.getItem(KEY_LS) || "";
 if (/admin/.test(location.hash)) $("admin").hidden = false;
 function keyUI() {
   const k = gemKey();
