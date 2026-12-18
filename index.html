@@ -109,6 +109,7 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
 <canvas id="party" aria-hidden="true"></canvas>
 <div class="cheer" id="cheer" hidden><span id="cheerBig">Gol!</span><small id="cheerSmall">Bravissimo!</small></div>
 
+<div id="admin" hidden>
 <details>
   <summary>Gli oggetti che conosco</summary>
   <div class="words" id="words"></div>
@@ -131,6 +132,7 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
     <p>Con la chiave, la foto viene mandata a Gemini di Google, che riconosce quasi tutto. Senza chiave l'app usa il riconoscimento sul telefono, che conosce gli oggetti della lista qui sopra.</p>
   </div>
 </details>
+</div>
 <p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Poi tocca «Prova a dirlo» e ripeti la parola in inglese. <span id="privacy"></span></p>
 </main>
 
@@ -262,7 +264,9 @@ function unlockVoice() {
 const KEY_LS = "wii-gemini-key";
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 (() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { localStorage.setItem(KEY_LS, m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
-const gemKey = () => localStorage.getItem(KEY_LS) || "";
+const EMBED = "";
+const gemKey = () => localStorage.getItem(KEY_LS) || (EMBED ? atob(EMBED).split("").reverse().join("") : "");
+if (/admin/.test(location.hash)) $("admin").hidden = false;
 function keyUI() {
   const k = gemKey();
   $("keyState").textContent = k ? "Chiave salvata (…" + k.slice(-4) + "). Il riconoscimento usa Google." : "Nessuna chiave: il riconoscimento usa solo il telefono.";
