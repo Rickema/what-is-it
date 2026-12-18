@@ -244,7 +244,7 @@ function unlockVoice() {
 
 /* Gemini (Google) */
 const KEY_LS = "wii-gemini-key";
-const MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 (() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { localStorage.setItem(KEY_LS, m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
 const gemKey = () => localStorage.getItem(KEY_LS) || "";
 function keyUI() {
@@ -253,27 +253,63 @@ function keyUI() {
   $("privacy").textContent = k ? "Le foto vengono mandate a Google per riconoscerle." : "Le immagini restano sul telefono.";
 }
 const PROMPT = `You help an Italian beginner learn English. Look at the photo and name the single main object in the centre, the one the person is pointing the camera at (ignore people unless a person is the only subject). Use a simple, common everyday English noun phrase with "a"/"an" when countable (e.g. "a cup", "an umbrella", "scissors"), and its Italian translation with the article (e.g. "una tazza"). If nothing is recognisable, set en to "". Reply only with JSON: {"en":"...","it":"..."}`;
+const GAPI = "https://generativelanguage.googleapis.com/v1beta/";
+async function gemFetch(path, opt = {}) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(GAPI + path, { ...opt, headers: { "Content-Type": "application/json", "x-goog-api-key": gemKey() }, signal: ctl.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
+    return j;
+  } catch (e) {
+    if (!e.status) { const n = new Error(e.name === "AbortError" ? "Google ci mette troppo a rispondere" : "Non riesco a raggiungere Google (" + e.message + ")"); n.status = 0; throw n; }
+    throw e;
+  } finally { clearTimeout(t); }
+}
+async function modelList() {
+  const c = JSON.parse(localStorage.getItem("wii-models") || "null");
+  if (c && c.k === gemKey().slice(-6) && Date.now() - c.t < 864e5 && c.m.length) return c.m;
+  let found = [];
+  try {
+    const j = await gemFetch("models?pageSize=1000");
+    found = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(n => /flash/.test(n) && !/image|tts|audio|live|embed|thinking|exp/.test(n));
+    const v = n => parseFloat((n.match(/(\d+(\.\d+)?)/) || [0, 0])[1]);
+    found.sort((a, b) => (/lite/.test(b) - /lite/.test(a)) || (/preview/.test(a) - /preview/.test(b)) || v(b) - v(a));
+  } catch (e) { if (e.status === 400 || e.status === 401 || e.status === 403) throw e; }
+  const m = [...MODELS.filter(x => !found.length || found.includes(x)), ...found.filter(x => !MODELS.includes(x))];
+  localStorage.setItem("wii-models", JSON.stringify({ k: gemKey().slice(-6), t: Date.now(), m }));
+  return m;
+}
 async function askGemini(cv) {
-  const data = cv.toDataURL("image/jpeg", 0.8).split(",")[1];
+  const data = cv.toDataURL("image/jpeg", 0.85).split(",")[1];
   const body = JSON.stringify({
     contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: "image/jpeg", data } }] }],
     generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
   });
+  const models = await modelList();
+  const last = localStorage.getItem("wii-model");
+  if (last && models.includes(last)) models.sort((a, b) => (b === last) - (a === last));
   let lastErr = null;
-  for (const m of MODELS) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+  for (const m of models) {
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gemKey() }, body, signal: ctl.signal });
-      if (r.status === 404) { lastErr = new Error("model " + m); continue; }
-      if (!r.ok) { const e = new Error("gemini " + r.status); e.status = r.status; throw e; }
-      const j = await r.json();
-      const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
-      const o = JSON.parse(txt.replace(/^```(json)?|```$/g, "").trim());
+      const j = await gemFetch(`models/${m}:generateContent`, { method: "POST", body });
+      const txt = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+      const js = (txt.match(/\{[\s\S]*\}/) || ["{}"])[0];
+      const o = JSON.parse(js);
+      localStorage.setItem("wii-model", m);
+      console.log("Gemini model", m, o);
       return o && o.en ? { en: String(o.en).trim(), it: String(o.it || "").trim() } : null;
-    } finally { clearTimeout(t); }
+    } catch (e) {
+      lastErr = e;
+      console.warn("Gemini", m, e.status, e.message);
+      if (e.status === 400 && /key/i.test(e.message)) throw e;
+      if (e.status === 401 || e.status === 403) throw e;
+      if (e.status === 0) throw e;
+    }
   }
-  throw lastErr || new Error("gemini");
+  throw lastErr || new Error("nessun modello disponibile");
 }
 
 /* model */
@@ -382,8 +418,14 @@ async function identify(getFrame) {
         return;
       } catch (e) {
         console.error(e);
-        if (e.status === 400 || e.status === 401 || e.status === 403) { show("status", "Google non accetta la chiave. Controllala in «Riconoscimento con Google»."); return; }
-        if (e.status === 429) show("wait", "Google è occupato, uso il telefono");
+        const why = String(e.message || e).slice(0, 220);
+        if ((e.status === 400 && /key/i.test(e.message)) || e.status === 401 || e.status === 403)
+          show("status", "Google non accetta la chiave: " + why);
+        else if (e.status === 429)
+          show("status", "Google dice che hai superato il limite gratuito per ora. Aspetta un minuto e riprova. (" + why + ")");
+        else
+          show("status", "Google non ha risposto: " + why);
+        return;
       }
     }
     if (!(await ready)) { show("status", "Non riesco a riconoscerlo adesso. Controlla la connessione e riprova."); return; }
@@ -527,7 +569,7 @@ function party() {
 
 $("mic").addEventListener("click", listen);
 keyUI();
-$("keySave").addEventListener("click", () => { const v = $("keyIn").value.trim(); if (v) { localStorage.setItem(KEY_LS, v); $("keyIn").value = ""; keyUI(); if ($("go").disabled && camOk) { $("go").disabled = false; show("status", "Inquadra un oggetto e tocca «Cos'è?»"); } } });
+$("keySave").addEventListener("click", () => { const v = $("keyIn").value.trim(); if (v) { localStorage.setItem(KEY_LS, v); localStorage.removeItem("wii-models"); localStorage.removeItem("wii-model"); $("keyIn").value = ""; keyUI(); if ($("go").disabled && camOk) { $("go").disabled = false; show("status", "Inquadra un oggetto e tocca «Cos'è?»"); } } });
 $("keyDel").addEventListener("click", () => { localStorage.removeItem(KEY_LS); keyUI(); });
 $("say").addEventListener("click", () => current && speak(current.en, 0.9));
 $("slow").addEventListener("click", () => current && speak(current.en, 0.7));
