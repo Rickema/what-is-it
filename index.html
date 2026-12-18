@@ -33,6 +33,7 @@ h1{margin:0;font-size:36px;line-height:1;font-weight:700;letter-spacing:.5px;tex
 .view.frozen .aim{display:none}
 .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#fff;padding:24px;font-size:18px}
 .msg[hidden]{display:none}
+.view .start{position:absolute;inset:0;margin:auto;width:70%;height:84px;z-index:2}.view .start[hidden]{display:none}
 .result{background:var(--card);color:var(--cink);border-radius:20px;padding:14px 18px;text-align:center;min-height:112px;display:grid;align-content:center;gap:2px;border-top:8px solid var(--gold)}
 .word{font-size:clamp(40px,13vw,64px);line-height:1.05;font-weight:700;color:var(--cink);overflow-wrap:anywhere;text-transform:uppercase;letter-spacing:.5px}
 .it{font-size:19px;color:#555}
@@ -81,6 +82,7 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
   <canvas id="cv" aria-label="L'oggetto riconosciuto"></canvas>
   <div class="aim"></div>
   <div class="msg" id="msg">Accendo la fotocamera…</div>
+  <button class="btn big start" id="start" hidden>Inizia</button>
 </div>
 
 <button class="btn big" id="go" disabled>Cos'è?</button>
@@ -389,7 +391,26 @@ async function startCamera() {
   }
 }
 
-Promise.all([startCamera(), gemKey() ? Promise.race([ready, Promise.resolve(true)]) : ready]).then(([, ok]) => {
+async function camGranted() {
+  try { return (await navigator.permissions.query({ name: "camera" })).state === "granted"; } catch (e) { return false; }
+}
+function waitStart() {
+  return new Promise(ok => {
+    $("msg").hidden = true;
+    $("start").hidden = false;
+    show("status", "Tocca «Inizia» per accendere la fotocamera");
+    $("start").addEventListener("click", () => {
+      $("start").hidden = true;
+      $("msg").hidden = false;
+      $("msg").textContent = "Accendo la fotocamera…";
+      show("wait", "Preparo l'app");
+      unlockVoice(); ac();
+      ok();
+    }, { once: true });
+  });
+}
+const camReady = (async () => { if (!(await camGranted())) await waitStart(); await startCamera(); })();
+Promise.all([camReady, gemKey() ? Promise.race([ready, Promise.resolve(true)]) : ready]).then(([, ok]) => {
   if (!ok && !gemKey()) { show("status", "Non riesco a preparare il riconoscimento. Controlla la connessione e ricarica la pagina."); return; }
   $("go").disabled = false;
   show("status", camOk ? "Inquadra un oggetto e tocca «Cos'è?»" : "Pronto! Scatta una foto");
