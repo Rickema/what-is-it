@@ -119,7 +119,7 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
     <p>Quando Antonio dice bene la parola parte a caso una di tre feste: il «GOOOOL» dello stadio, l'inno con la curva, oppure lo speaker che annuncia «Ha segnato Antonio!».</p>
     <div id="slots"></div>
     <button class="btn alt" id="hymnTry">Prova una festa a caso</button>
-    <p>Per ogni festa puoi scegliere un file audio dal telefono. Resta salvato solo su questo telefono. Se non scegli niente, parte il suono già pronto nell'app. Tocca lo schermo per fermare un audio lungo.</p>
+    <p>Per ogni festa puoi scegliere un file audio dal telefono. Resta salvato solo su questo telefono. Se non scegli niente, parte l'audio dell'app. Tocca lo schermo per fermare un audio lungo.</p>
   </div>
 </details>
 <details id="gem">
@@ -713,13 +713,19 @@ async function idbDo(mode, fn) {
 $("slots").innerHTML = FESTS.map((f, i) => `<div class="slot"><h3>${f.name}</h3><p id="st${i}"></p>
   <input type="file" accept="audio/*" data-i="${i}">
   <div class="row"><button class="btn alt" data-try="${i}">Prova</button><button class="btn alt" data-del="${i}">Togli</button></div></div>`).join("");
+const DEFAULT_AUDIO = ["audio/gol.mp3", "audio/inno.mp3", "audio/speaker.mp3"];
 async function loadSlot(i) {
   const st = $("st" + i);
   try {
     const rec = await idbDo("readonly", s => s.get("fest" + i));
-    if (!rec) { bufs[i] = null; st.textContent = "Suono già pronto nell'app."; return; }
-    st.textContent = "Il tuo audio: " + rec.name;
     const c = ac();
+    if (!rec) {
+      bufs[i] = null; st.textContent = "Audio dell'app.";
+      const r = await fetch(DEFAULT_AUDIO[i]);
+      if (r.ok && c) bufs[i] = await new Promise(async (ok, ko) => c.decodeAudioData(await r.arrayBuffer(), ok, ko));
+      return;
+    }
+    st.textContent = "Il tuo audio: " + rec.name;
     if (c) bufs[i] = await new Promise((ok, ko) => c.decodeAudioData(rec.data.slice(0), ok, ko));
   } catch (e) { console.error(e); bufs[i] = null; st.textContent = "Non riesco a leggere questo file audio. Prova con un mp3."; }
 }
