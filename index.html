@@ -116,7 +116,7 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
 <details id="fest">
   <summary>La festa quando indovina</summary>
   <div class="key">
-    <p>Quando Antonio dice bene la parola parte a caso una di tre feste: il «GOOOOL» dello stadio, l'inno con la curva, oppure lo speaker che annuncia «Ha segnato Antonio!».</p>
+    <p>Quando Antonio dice bene la parola parte a caso una di tre feste: «La Juventus è in finale!», l'inno della Juve, oppure «Ha segnato la Juventus!».</p>
     <div id="slots"></div>
     <button class="btn alt" id="hymnTry">Prova una festa a caso</button>
     <p>Per ogni festa puoi scegliere un file audio dal telefono. Resta salvato solo su questo telefono. Se non scegli niente, parte l'audio dell'app. Tocca lo schermo per fermare un audio lungo.</p>
@@ -640,16 +640,16 @@ function sayIt(text, rate, pitch, delay) {
   }, delay * 1000);
 }
 const FESTS = [
-  { name: "GOOOOOL!", big: "GOOOOOL!", small: "Bravissimo!", ms: 4500, run() {
+  { name: "La Juventus è in finale!", big: "LA JUVE È IN FINALE!", small: "Bravissimo!", ms: 4500, run() {
       crowd(0, 5, 0.9); horn(0.2, 0.45); horn(0.75, 0.45); horn(1.3, 1.1);
       sayIt("Gooooooooool!", 0.55, 1.3, 0.1);
     } },
-  { name: "Inno (Forza Juve!)", big: "FORZA JUVE!", small: "Bravissimo!", ms: 5000, run() {
+  { name: "Inno della Juve", big: "FORZA JUVE!", small: "Bravissimo!", ms: 5000, run() {
       crowd(0, 5.5, 0.45);
       [0, 0.45, 0.9, 1.15, 1.4, 2.4, 2.85, 3.3, 3.55, 3.8].forEach(t => clap(t));
       sayIt("Forza Juve! Forza Juve!", 0.85, 1.1, 0.2);
     } },
-  { name: "Ha segnato Antonio!", big: "HA SEGNATO ANTONIO!", small: "Bravissimo!", ms: 5500, run() {
+  { name: "Ha segnato la Juventus!", big: "HA SEGNATO LA JUVENTUS!", small: "Bravissimo!", ms: 5500, run() {
       chime(0); crowd(2.6, 3.5, 0.8); horn(2.8, 0.9);
       sayIt("Ha segnato...", 0.8, 0.8, 1.2);
       sayIt("Antonio!", 0.6, 0.85, 2.3);
@@ -713,7 +713,7 @@ async function idbDo(mode, fn) {
 $("slots").innerHTML = FESTS.map((f, i) => `<div class="slot"><h3>${f.name}</h3><p id="st${i}"></p>
   <input type="file" accept="audio/*" data-i="${i}">
   <div class="row"><button class="btn alt" data-try="${i}">Prova</button><button class="btn alt" data-del="${i}">Togli</button></div></div>`).join("");
-const DEFAULT_AUDIO = ["audio/gol.mp3", "audio/inno.mp3", "audio/speaker.mp3"];
+const DEFAULT_AUDIO = ["audio/finale.mp3", "audio/inno.mp3", "audio/segnato.mp3"];
 async function loadSlot(i) {
   const st = $("st" + i);
   try {
