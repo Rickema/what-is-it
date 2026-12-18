@@ -60,6 +60,7 @@ details{background:var(--card);border-radius:18px;padding:14px 18px}
 summary{cursor:pointer;font-weight:700;min-height:28px}
 .words{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .words button{font:inherit;font-size:15px;border:0;border-radius:99px;padding:6px 12px;background:var(--bg);color:var(--ink);cursor:pointer;min-height:36px}
+.key{display:grid;gap:10px;margin-top:12px}.key input{font:inherit;font-size:16px;padding:12px;border-radius:12px;border:2px solid var(--soft);background:var(--bg);color:var(--ink);width:100%}.key .btn{min-height:52px;font-size:18px}.key p{margin:0;font-size:14px;color:var(--soft)}
 .note{font-size:14px;color:var(--soft);text-align:center;margin:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -105,7 +106,16 @@ summary{cursor:pointer;font-weight:700;min-height:28px}
   <summary>Gli oggetti che conosco</summary>
   <div class="words" id="words"></div>
 </details>
-<p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Poi tocca «Prova a dirlo» e ripeti la parola in inglese. Le immagini restano sul telefono.</p>
+<details id="gem">
+  <summary>Riconoscimento con Google</summary>
+  <div class="key">
+    <p id="keyState"></p>
+    <input id="keyIn" type="password" autocomplete="off" placeholder="Incolla qui la chiave di Google AI Studio">
+    <div class="row"><button class="btn" id="keySave">Salva</button><button class="btn alt" id="keyDel">Togli</button></div>
+    <p>Con la chiave, la foto viene mandata a Gemini di Google, che riconosce quasi tutto. Senza chiave l'app usa il riconoscimento sul telefono, che conosce gli oggetti della lista qui sopra.</p>
+  </div>
+</details>
+<p class="note">Inquadra un solo oggetto, intero, con buona luce, e tocca «Cos'è?». Poi tocca «Prova a dirlo» e ripeti la parola in inglese. <span id="privacy"></span></p>
 </main>
 
 <script>
@@ -232,6 +242,40 @@ function unlockVoice() {
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
 }
 
+/* Gemini (Google) */
+const KEY_LS = "wii-gemini-key";
+const MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+(() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { localStorage.setItem(KEY_LS, m[1]); history.replaceState(null, "", location.pathname + location.search); } })();
+const gemKey = () => localStorage.getItem(KEY_LS) || "";
+function keyUI() {
+  const k = gemKey();
+  $("keyState").textContent = k ? "Chiave salvata (…" + k.slice(-4) + "). Il riconoscimento usa Google." : "Nessuna chiave: il riconoscimento usa solo il telefono.";
+  $("privacy").textContent = k ? "Le foto vengono mandate a Google per riconoscerle." : "Le immagini restano sul telefono.";
+}
+const PROMPT = `You help an Italian beginner learn English. Look at the photo and name the single main object in the centre, the one the person is pointing the camera at (ignore people unless a person is the only subject). Use a simple, common everyday English noun phrase with "a"/"an" when countable (e.g. "a cup", "an umbrella", "scissors"), and its Italian translation with the article (e.g. "una tazza"). If nothing is recognisable, set en to "". Reply only with JSON: {"en":"...","it":"..."}`;
+async function askGemini(cv) {
+  const data = cv.toDataURL("image/jpeg", 0.8).split(",")[1];
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: "image/jpeg", data } }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
+  });
+  let lastErr = null;
+  for (const m of MODELS) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gemKey() }, body, signal: ctl.signal });
+      if (r.status === 404) { lastErr = new Error("model " + m); continue; }
+      if (!r.ok) { const e = new Error("gemini " + r.status); e.status = r.status; throw e; }
+      const j = await r.json();
+      const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+      const o = JSON.parse(txt.replace(/^```(json)?|```$/g, "").trim());
+      return o && o.en ? { en: String(o.en).trim(), it: String(o.it || "").trim() } : null;
+    } finally { clearTimeout(t); }
+  }
+  throw lastErr || new Error("gemini");
+}
+
 /* model */
 const ready = (async () => {
   try {
@@ -270,8 +314,8 @@ async function startCamera() {
   }
 }
 
-Promise.all([startCamera(), ready]).then(([, ok]) => {
-  if (!ok) { show("status", "Non riesco a preparare il riconoscimento. Controlla la connessione e ricarica la pagina."); return; }
+Promise.all([startCamera(), gemKey() ? Promise.race([ready, Promise.resolve(true)]) : ready]).then(([, ok]) => {
+  if (!ok && !gemKey()) { show("status", "Non riesco a preparare il riconoscimento. Controlla la connessione e ricarica la pagina."); return; }
   $("go").disabled = false;
   show("status", camOk ? "Inquadra un oggetto e tocca «Cos'è?»" : "Pronto! Scatta una foto");
 });
@@ -329,7 +373,20 @@ async function identify(getFrame) {
     const cv = await getFrame();
     freeze(true);
     show("wait", "Sto guardando");
-    if (!(await ready)) return;
+    if (gemKey()) {
+      try {
+        const g = await askGemini(cv);
+        if (!g) { show("status", "Non capisco cos'è. Prova più da vicino, con più luce."); return; }
+        setWord(g);
+        speak(current.en, 0.9);
+        return;
+      } catch (e) {
+        console.error(e);
+        if (e.status === 400 || e.status === 401 || e.status === 403) { show("status", "Google non accetta la chiave. Controllala in «Riconoscimento con Google»."); return; }
+        if (e.status === 429) show("wait", "Google è occupato, uso il telefono");
+      }
+    }
+    if (!(await ready)) { show("status", "Non riesco a riconoscerlo adesso. Controlla la connessione e riprova."); return; }
     const res = await human.detect(cv);
     const o = choose(res.object || []);
     if (!o) { show("status", "Non lo conosco. Prova più da vicino, oppure guarda la lista qui sotto."); return; }
@@ -469,6 +526,9 @@ function party() {
 }
 
 $("mic").addEventListener("click", listen);
+keyUI();
+$("keySave").addEventListener("click", () => { const v = $("keyIn").value.trim(); if (v) { localStorage.setItem(KEY_LS, v); $("keyIn").value = ""; keyUI(); if ($("go").disabled && camOk) { $("go").disabled = false; show("status", "Inquadra un oggetto e tocca «Cos'è?»"); } } });
+$("keyDel").addEventListener("click", () => { localStorage.removeItem(KEY_LS); keyUI(); });
 $("say").addEventListener("click", () => current && speak(current.en, 0.9));
 $("slow").addEventListener("click", () => current && speak(current.en, 0.7));
 }
