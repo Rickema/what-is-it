@@ -656,7 +656,7 @@ function audioSession(type) { try { if (navigator.audioSession) navigator.audioS
 audioSession("playback");
 
 /* party: stadium sounds */
-let AC = null, crowdBuf = null, bufs = [null, null, null], playing = null, lastFest = -1, partyT = 0;
+let festBag = [], AC = null, crowdBuf = null, bufs = [null, null, null], playing = null, lastFest = -1, partyT = 0;
 function ac() {
   try {
     if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -761,9 +761,13 @@ const FESTS = [
     } }
 ];
 function party() {
-  let i;
-  do { i = (Math.random() * FESTS.length) | 0; } while (FESTS.length > 1 && i === lastFest);
-  partyOne(i);
+  // shuffled turns: every celebration comes up once in each round of three, never twice in a row
+  if (!festBag.length) {
+    festBag = FESTS.map((_, k) => k);
+    for (let k = festBag.length - 1; k > 0; k--) { const j = (Math.random() * (k + 1)) | 0; [festBag[k], festBag[j]] = [festBag[j], festBag[k]]; }
+    if (festBag.length > 1 && festBag[festBag.length - 1] === lastFest) festBag.unshift(festBag.pop());
+  }
+  partyOne(festBag.pop());
 }
 function partyOne(i) {
   try { speechSynthesis.cancel(); } catch (e) {}
