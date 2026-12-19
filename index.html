@@ -2,6 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>What is it?</title>
 <meta name="description" content="Inquadra un oggetto e scopri come si dice in inglese.">
@@ -266,7 +267,7 @@ function unlockVoice() {
 const KEY_LS = "wii-gemini-key";
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 // The key arrives only through the QR link (#key=...), never in this public code. The hash stays in the address so a Home Screen icon keeps it too.
-(() => { const m = location.hash.match(/key=([\w.-]+)/); if (m) localStorage.setItem(KEY_LS, m[1]); })();
+(() => { const m = (location.search + location.hash).match(/[?&#](?:k|key)=([\w.-]+)/); if (m) localStorage.setItem(KEY_LS, m[1]); })();
 const gemKey = () => localStorage.getItem(KEY_LS) || "";
 if (/admin/.test(location.hash)) $("admin").hidden = false;
 function keyUI() {
@@ -560,7 +561,7 @@ function listen() {
   if (!SR) { heard("Questo telefono non permette di ascoltarti qui. Su iPhone usa Safari e attiva Dettatura (Impostazioni → Generali → Tastiera)."); return; }
   try { speechSynthesis.cancel(); } catch (e) {}
   const target = current.en;
-  let got = false;
+  let got = false, win = false;
   rec = new SR();
   rec.lang = "en-US";
   rec.interimResults = false;
@@ -575,7 +576,8 @@ function listen() {
     for (const a of alts) { const sc = score(target, a); if (sc > best) { best = sc; said = a; } }
     if (best >= 0.7) {
       heard(`Ho sentito: <b>${esc(said)}</b>. Perfetto!`);
-      party();
+      win = true;
+      try { rec.stop(); } catch (e) {}
     } else {
       heard(`Ho sentito: <b>${esc(said || "…")}</b>. Quasi! Ascolta e riprova.`);
       setTimeout(() => speak(target, 0.8), 400);
@@ -589,12 +591,19 @@ function listen() {
   };
   rec.onend = () => {
     clearTimeout(stopT);
+    audioSession("playback");
+    if (win) setTimeout(party, 120);
     if (!got) heard("Non ho sentito niente. Tocca e parla forte e chiaro.");
     rec = null; micState(false);
   };
+  audioSession("play-and-record");
   try { rec.start(); micState(true); heard(""); }
-  catch (e) { rec = null; micState(false); heard("Non riesco ad ascoltarti. Riprova."); }
+  catch (e) { rec = null; micState(false); audioSession("playback"); heard("Non riesco ad ascoltarti. Riprova."); }
 }
+
+/* iPhone: "playback" makes sounds play even with the silent switch on and keeps them on the loudspeaker */
+function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
+audioSession("playback");
 
 /* party: stadium sounds */
 let AC = null, crowdBuf = null, bufs = [null, null, null], playing = null, lastFest = -1, partyT = 0;
