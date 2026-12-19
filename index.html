@@ -665,7 +665,9 @@ function playFile(i) {
   return buf.duration;
 }
 function stopFile() {
-  if (!playing || !AC) return;
+  if (!playing) return;
+  if (playing.el) { try { playing.el.pause(); } catch (e) {} playing = null; return; }
+  if (!AC) return;
   const { src, g } = playing, t = AC.currentTime;
   playing = null;
   try { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0.0001, t + 0.4); src.stop(t + 0.45); } catch (e) {}
@@ -709,8 +711,16 @@ function partyOne(i) {
   lastFest = i;
   const f = FESTS[i];
   stopFile();
-  const dur = playFile(i);
-  if (!dur) f.run();
+  let dur = playFile(i);
+  if (!dur) {
+    // buffer not ready: play the app's mp3 with a plain audio element, synth sounds only as last resort
+    dur = DEFAULT_LEN[i];
+    try {
+      const el = new Audio(DEFAULT_AUDIO[i]);
+      playing = { el };
+      el.play().catch(() => { if (playing && playing.el === el) playing = null; f.run(); });
+    } catch (e) { f.run(); }
+  }
   const ms = dur ? Math.min(8000, Math.max(3500, dur * 1000)) : f.ms;
   clearTimeout(partyT);
   $("cheerBig").textContent = f.big;
@@ -758,19 +768,16 @@ $("slots").innerHTML = FESTS.map((f, i) => `<div class="slot"><h3>${f.name}</h3>
   <input type="file" accept="audio/*" data-i="${i}">
   <div class="row"><button class="btn alt" data-try="${i}">Prova</button><button class="btn alt" data-del="${i}">Togli</button></div></div>`).join("");
 const DEFAULT_AUDIO = ["audio/finale.mp3", "audio/inno.mp3", "audio/segnato.mp3"];
+const DEFAULT_LEN = [8.5, 46.7, 2.9];
+const decode = (c, data) => new Promise((ok, ko) => { const p = c.decodeAudioData(data, ok, ko); if (p && p.then) p.then(ok, ko); });
 async function loadSlot(i) {
-  const st = $("st" + i);
+  const st = $("st" + i), c = ac();
+  let rec = null;
+  try { rec = await idbDo("readonly", s => s.get("fest" + i)); } catch (e) { console.warn("idb", e); }
   try {
-    const rec = await idbDo("readonly", s => s.get("fest" + i));
-    const c = ac();
-    if (!rec) {
-      bufs[i] = null; st.textContent = "Audio dell'app.";
-      const r = await fetch(DEFAULT_AUDIO[i]);
-      if (r.ok && c) bufs[i] = await new Promise(async (ok, ko) => c.decodeAudioData(await r.arrayBuffer(), ok, ko));
-      return;
-    }
-    st.textContent = "Il tuo audio: " + rec.name;
-    if (c) bufs[i] = await new Promise((ok, ko) => c.decodeAudioData(rec.data.slice(0), ok, ko));
+    const data = rec ? rec.data.slice(0) : await (await fetch(DEFAULT_AUDIO[i])).arrayBuffer();
+    st.textContent = rec ? "Il tuo audio: " + rec.name : "Audio dell'app.";
+    bufs[i] = c ? await decode(c, data) : null;
   } catch (e) { console.error(e); bufs[i] = null; st.textContent = "Non riesco a leggere questo file audio. Prova con un mp3."; }
 }
 async function loadSlots() {
