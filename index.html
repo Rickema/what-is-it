@@ -247,6 +247,8 @@ function pickVoice() {
     const vs = speechSynthesis.getVoices();
     voice = vs.find(v => v.lang === "en-US" && /Samantha|Google|Natural/i.test(v.name)) ||
             vs.find(v => v.lang === "en-US") || vs.find(v => /^en/i.test(v.lang)) || null;
+    // voices installed on the phone follow the speed setting; online ones often ignore it
+    slowVoice = vs.find(v => v.localService && /^en[-_]US/i.test(v.lang)) || vs.find(v => v.localService && /^en/i.test(v.lang)) || voice;
   } catch (e) {}
 }
 try { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
@@ -259,6 +261,20 @@ function speak(text, rate) {
     speechSynthesis.speak(u);
   } catch (e) {}
 }
+let slowVoice = null;
+function speakSlow(text) {
+  try {
+    speechSynthesis.cancel();
+    const words = text.split(/\s+/).filter(Boolean);
+    words.forEach((w, i) => {
+      const u = new SpeechSynthesisUtterance(w);
+      u.lang = "en-US"; u.rate = 0.45;
+      if (slowVoice) u.voice = slowVoice;
+      speechSynthesis.speak(u);
+      if (i < words.length - 1) { const gap = new SpeechSynthesisUtterance(","); gap.lang = "en-US"; gap.volume = 0; gap.rate = 0.5; if (slowVoice) gap.voice = slowVoice; speechSynthesis.speak(gap); }
+    });
+  } catch (e) {}
+}
 function unlockVoice() {
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
 }
@@ -267,7 +283,13 @@ function unlockVoice() {
 const KEY_LS = "wii-gemini-key";
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
 // The key arrives only through the QR link (#key=...), never in this public code. The hash stays in the address so a Home Screen icon keeps it too.
-(() => { const m = (location.search + location.hash).match(/[?&#](?:k|key)=([\w.-]+)/); if (m) localStorage.setItem(KEY_LS, m[1]); })();
+(() => {
+  const m = (location.search + location.hash).match(/[?&#](?:k|key)=([\w.-]+)/);
+  if (!m) return;
+  localStorage.setItem(KEY_LS, m[1]);
+  // older QR codes carry the key after "#": move it to "?k=" so "Add to Home Screen" keeps it on iPhone
+  if (!/[?&]k=/.test(location.search)) try { history.replaceState(null, "", location.pathname + "?k=" + m[1]); } catch (e) {}
+})();
 const gemKey = () => localStorage.getItem(KEY_LS) || "";
 if (/admin/.test(location.hash)) $("admin").hidden = false;
 function keyUI() {
@@ -363,6 +385,32 @@ function useShoot(text) {
   $("go").hidden = true;
   $("shoot").hidden = false;
 }
+let stream = null, lastT = -1, stuck = 0, restarting = false;
+async function restartCamera() {
+  if (restarting) return;
+  restarting = true;
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    const s = await within(navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } } }), 8000);
+    stream = s;
+    s.getVideoTracks().forEach(t => t.addEventListener("ended", () => restartCamera()));
+    const v = $("video"); v.srcObject = s; await within(v.play(), 3000).catch(() => {});
+  } catch (e) { console.error(e); }
+  finally { restarting = false; stuck = 0; lastT = -1; }
+}
+// if the live picture stops moving (camera taken by another tab, phone woke up, browser update), wake it up
+setInterval(() => {
+  const v = $("video");
+  if (!camOk || document.hidden || $("view").classList.contains("frozen") || restarting) return;
+  if (v.paused) { v.play().catch(() => {}); }
+  const t = v.currentTime;
+  stuck = t === lastT ? stuck + 1 : 0;
+  lastT = t;
+  const dead = stream && stream.getVideoTracks().some(tr => tr.readyState === "ended" || tr.muted);
+  if (stuck >= 2 || (dead && stuck >= 1)) restartCamera();
+}, 1500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && camOk) { const v = $("video"); v.play().catch(() => {}); stuck = 0; lastT = -1; } });
 async function startCamera() {
   let late = false;
   const ask = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
@@ -371,6 +419,8 @@ async function startCamera() {
     : Promise.reject(new Error("no camera api"));
   const attach = s => {
     const v = $("video");
+    stream = s;
+    s.getVideoTracks().forEach(t => t.addEventListener("ended", () => restartCamera()));
     v.srcObject = s;
     within(v.play(), 3000).catch(() => {});
     camOk = true;
@@ -580,7 +630,7 @@ function listen() {
       try { rec.stop(); } catch (e) {}
     } else {
       heard(`Ho sentito: <b>${esc(said || "…")}</b>. Quasi! Ascolta e riprova.`);
-      setTimeout(() => speak(target, 0.8), 400);
+      setTimeout(() => speakSlow(target), 700);
     }
   };
   rec.onerror = e => {
@@ -592,7 +642,7 @@ function listen() {
   rec.onend = () => {
     clearTimeout(stopT);
     audioSession("playback");
-    if (win) setTimeout(party, 120);
+    if (win) setTimeout(party, 700);
     if (!got) heard("Non ho sentito niente. Tocca e parla forte e chiaro.");
     rec = null; micState(false);
   };
@@ -818,7 +868,7 @@ keyUI();
 $("keySave").addEventListener("click", () => { const v = $("keyIn").value.trim(); if (v) { localStorage.setItem(KEY_LS, v); localStorage.removeItem("wii-models"); localStorage.removeItem("wii-model"); $("keyIn").value = ""; keyUI(); if ($("go").disabled && camOk) { $("go").disabled = false; show("status", "Inquadra un oggetto e tocca «Cos'è?»"); } } });
 $("keyDel").addEventListener("click", () => { localStorage.removeItem(KEY_LS); keyUI(); });
 $("say").addEventListener("click", () => current && speak(current.en, 0.9));
-$("slow").addEventListener("click", () => current && speak(current.en, 0.7));
+$("slow").addEventListener("click", () => current && speakSlow(current.en));
 }
 </script>
 </body>
